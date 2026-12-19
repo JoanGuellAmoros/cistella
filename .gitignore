@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Fitxers generats per scripts/prepare-ocr.mjs
+public/tesseract/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -13,6 +13,11 @@ Llista de la compra compartida i historial de preus dels supermercats, amb preus
 - Catàleg de productes propi (sense catàleg inicial: el crees tu a mesura que el necessites).
 - Supermercats inicials: Carrefour Express, Mercadona, Lidl, Plusfresc, Dia, BonÀrea, Consum i Caprabo.
 - Registre manual de preus per producte i supermercat (preu, mida del pack, data, nota).
+- **Lectura de preus per foto (OCR):** fes una foto d'una etiqueta de prestatge o d'un tiquet de
+  compra i l'app proposa el producte, el preu, el format i el supermercat. Sempre es mostra una
+  pantalla de revisió abans de desar res. El text es llegeix **en el mateix dispositiu** (Tesseract.js,
+  sense núvol ni servidors): la primera vegada cal connexió per baixar el motor (~6 MB) i després
+  funciona sense xarxa.
 - Càlcul automàtic de €/kg, €/L o €/unitat i preu més barat per producte.
 - Historial de preus per producte.
 - Mode offline amb cua de canvis pendents i sincronització automàtica.
@@ -23,9 +28,14 @@ Llista de la compra compartida i historial de preus dels supermercats, amb preus
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm run build    # genera dist/
+npm run build    # genera dist/ (abans prepara els fitxers de l'OCR)
 npm run preview  # serveix dist/ en local
+npm test         # proves unitàries dels parsers d'OCR (vitest)
 ```
+
+Els fitxers del motor OCR (worker, nuclis WASM i dades dels idiomes `cat` i `spa`) no es versionen:
+`scripts/prepare-ocr.mjs` els copia o baixa a `public/tesseract/` abans de `dev` i de `build`.
+Es cachegen al navegador la primera vegada que es fa una foto, no durant la instal·lació de la PWA.
 
 ### Mode local vs. sincronitzat
 
@@ -55,8 +65,10 @@ per inactivitat.
 ```
 src/
   lib/         db (Dexie/IndexedDB), sync (Supabase + outbox), accions, export, unitats, format
-  components/  Layout, Sheet, SyncBadge, AddItemSheet, ui
+  lib/ocr/     motor Tesseract.js, preprocessat d'imatge, parsers d'etiqueta/tiquet i catàleg
+  components/  Layout, Sheet, SyncBadge, AddItemSheet, CapturaFotoOcr, EscanejarSheet, ui
   pages/       Onboarding, ListsPage, ListDetailPage, ProductsPage, ProductDetailPage, StoresPage, SettingsPage
+scripts/prepare-ocr.mjs
 supabase/migrations/0001_init.sql
 .github/workflows/  deploy.yml, keepalive.yml
 ```

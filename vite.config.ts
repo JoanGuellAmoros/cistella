@@ -31,7 +31,24 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // Els fitxers de l'OCR (~13 MB) no es precarreguen a la instal·lació:
+        // es baixen la primera vegada que es fa una foto i queden a la cau.
+        globIgnores: ['tesseract/**'],
         navigateFallback: 'index.html',
+        runtimeCaching: [
+          {
+            urlPattern: /\/tesseract\/.+/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'cistella-ocr',
+              expiration: {
+                maxEntries: 12,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
     }),
   ],

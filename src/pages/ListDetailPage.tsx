@@ -7,11 +7,13 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  ScanLine,
   Trash2,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AddItemSheet } from '../components/AddItemSheet'
+import { EscanejarSheet } from '../components/EscanejarSheet'
 import { Sheet } from '../components/Sheet'
 import {
   Buid,
@@ -51,8 +53,14 @@ export function ListDetailPage() {
       (await db.products.where('workspaceId').equals(ws.id).toArray()).filter((p) => !p.deletedAt),
     [ws.id],
   )
+  const botigues = useLiveQuery(
+    async () =>
+      (await db.stores.where('workspaceId').equals(ws.id).toArray()).filter((s) => !s.deletedAt),
+    [ws.id],
+  )
 
   const [afegirObert, setAfegirObert] = useState(false)
+  const [escanejant, setEscanejant] = useState(false)
   const [editant, setEditant] = useState<ListItem | null>(null)
   const [renombrant, setRenombrant] = useState(false)
   const [nouNom, setNouNom] = useState('')
@@ -223,14 +231,25 @@ export function ListDetailPage() {
         </p>
       )}
 
-      <button
-        type="button"
-        className={`${btnPrimari} w-full`}
-        onClick={() => setAfegirObert(true)}
-      >
-        <Plus className="h-4 w-4" />
-        Afegir ítem
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`${btnPrimari} flex-1`}
+          onClick={() => setAfegirObert(true)}
+        >
+          <Plus className="h-4 w-4" />
+          Afegir ítem
+        </button>
+        <button
+          type="button"
+          className={`${btnSecundari} shrink-0`}
+          onClick={() => setEscanejant(true)}
+          aria-label="Escanejar una foto"
+        >
+          <ScanLine className="h-4 w-4" />
+          Escanejar
+        </button>
+      </div>
 
       {items === undefined ? null : total === 0 ? (
         <Buid
@@ -260,6 +279,15 @@ export function ListDetailPage() {
         ws={ws}
         listId={llista.id}
         productes={productes ?? []}
+      />
+
+      <EscanejarSheet
+        obert={escanejant}
+        onTancar={() => setEscanejant(false)}
+        ws={ws}
+        listId={llista.id}
+        productes={productes ?? []}
+        botigues={botigues ?? []}
       />
 
       {editant && (

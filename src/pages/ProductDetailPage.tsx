@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { CapturaFotoOcr } from '../components/CapturaFotoOcr'
 import { Sheet } from '../components/Sheet'
 import {
   Buid,
@@ -26,6 +27,14 @@ import {
 } from '../lib/accions'
 import { db } from '../lib/db'
 import { avuiISO, formatData, formatEUR, parseNumero } from '../lib/format'
+import { puntuacioCoincidencia } from '../lib/ocr/cataleg'
+import type { ResultatOcr } from '../lib/ocr/motor'
+import {
+  formatNumeroInput,
+  parsejarEtiqueta,
+  unitatBaseDeFormat,
+  type EtiquetaLlegida,
+} from '../lib/ocr/parseig'
 import {
   etiquetaUnitat,
   formatPack,
@@ -332,6 +341,10 @@ function AddPriceSheet({
   const [nota, setNota] = useState('')
   const [error, setError] = useState('')
   const [desant, setDesant] = useState(false)
+  const [llegit, setLlegit] = useState<EtiquetaLlegida | null>(null)
+  const [veureText, setVeureText] = useState(false)
+  const [avisFormat, setAvisFormat] = useState('')
+  const [codiFoto, setCodiFoto] = useState(0)
 
   const botigaSel = storeId || ordenades[0]?.id || ''
   const preuNum = parseNumero(preu)
@@ -340,6 +353,41 @@ function AddPriceSheet({
     preuNum !== null && qtyNum !== null && qtyNum > 0
       ? preuPerUnitat(preuNum, qtyNum, compatibles.includes(packUnitat) ? packUnitat : compatibles[0])
       : null
+
+  function aplicarFoto(resultat: ResultatOcr) {
+    const et = parsejarEtiqueta(resultat.linies)
+    setLlegit(et)
+    setVeureText(false)
+    setError('')
+    if (et.preus.length > 0) setPreu(formatNumeroInput(et.preus[0].valor))
+
+    let avis = ''
+    if (et.format) {
+      const baseFormat = unitatBaseDeFormat(et.format)
+      if (baseFormat === producte.unitatBase && compatibles.includes(et.format.unitat)) {
+        setPackQty(formatNumeroInput(et.format.qty, 3).replace(/,?0+$/, '') || '1')
+        if (compatibles.includes(et.format.unitat)) setPackUnitat(et.format.unitat)
+      } else {
+        avis = `A la foto s'hi llegeix un format de ${formatPack(et.format.qty, et.format.unitat)}, però aquest producte es mesura en ${etiquetaUnitat(producte.unitatBase)}. Revisa la mida del pack.`
+      }
+    }
+
+    const avisos: string[] = []
+    if (avis) avisos.push(avis)
+    if (et.preus.length === 0) {
+      avisos.push("No s'ha reconegut cap preu. Escriu-lo a mà mirant la foto.")
+    }
+    if (et.nom && puntuacioCoincidencia(et.nom, producte.nom) < 0.45) {
+      avisos.push(
+        `El nom llegit («${et.nom}») no s'assembla gaire a «${producte.nom}». Comprova que sigui el mateix producte.`,
+      )
+    }
+    setAvisFormat(avisos.join(' '))
+  }
+
+  function triarPreu(valor: number) {
+    setPreu(formatNumeroInput(valor))
+  }
 
   async function desar(e: FormEvent) {
     e.preventDefault()
@@ -386,10 +434,97 @@ function AddPriceSheet({
   return (
     <Sheet obert={obert} onTancar={onTancar} titol={`Afegir preu · ${producte.nom}`}>
       <form onSubmit={desar} className="space-y-4">
+        <div className="space-y-3 rounded-2xl border border-stone-200 bg-stone-50/70 p-3.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+            Llegir el preu d’una foto
+          </p>
+          {llegit ? (
+            <div className="space-y-2.5">
+              <div className="space-y-1.5 rounded-xl bg-white px-3.5 py-3 text-xs leading-relaxed text-stone-600">
+                {llegit.nom && (
+                  <p>
+                    Producte llegit:{' '}
+                    <strong className="text-stone-900">{llegit.nom}</strong>
+                  </p>
+                )}
+                {llegit.preus.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span>Preu:</span>
+                    {llegit.preus.map((p) => {
+                      const actiu = preuNum !== null && Math.abs(preuNum - p.valor) < 0.005
+                      return (
+                        <button
+                          key={p.valor}
+                          type="button"
+                          onClick={() => triarPreu(p.valor)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                            actiu
+                              ? 'border-brand-600 bg-brand-600 text-white'
+                              : 'border-stone-300 bg-white text-stone-700 hover:border-brand-400'
+                          }`}
+                        >
+                          {p.text}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                {llegit.format && (
+                  <p>
+                    Format:{' '}
+                    <strong className="text-stone-900">
+                      {formatPack(llegit.format.qty, llegit.format.unitat)}
+                    </strong>
+                  </p>
+                )}
+              </div>
+              {avisFormat && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                  {avisFormat}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button
+                  type="button"
+                  onClick={() => setVeureText((v) => !v)}
+                  className="text-xs font-medium text-stone-600 underline underline-offset-2"
+                >
+                  {veureText ? 'Amagar el text llegit' : 'Veure el text llegit'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLlegit(null)
+                    setAvisFormat('')
+                    setVeureText(false)
+                    setCodiFoto((c) => c + 1)
+                  }}
+                  className="text-xs font-medium text-stone-600 underline underline-offset-2"
+                >
+                  Tornar a fer la foto
+                </button>
+              </div>
+              {veureText && (
+                <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-xl bg-white p-3 text-[11px] leading-relaxed text-stone-600">
+                  {llegit.text || '(cap text)'}
+                </pre>
+              )}
+            </div>
+          ) : (
+            <CapturaFotoOcr
+              key={codiFoto}
+              mode="etiqueta"
+              onResultat={aplicarFoto}
+              descripcio="Fes una foto de l’etiqueta del prestatge i s’ompliran el preu i el format. Sempre els pots corregir abans de desar."
+            />
+          )}
+        </div>
+
         <label className="block">
           <span className={labelClass}>Supermercat</span>
           <select
             className={inputClass}
+            aria-label="Supermercat"
             value={botigaSel}
             onChange={(e) => setStoreId(e.target.value)}
           >
@@ -439,6 +574,7 @@ function AddPriceSheet({
             <span className={labelClass}>Unitat</span>
             <select
               className={inputClass}
+              aria-label="Unitat del pack"
               value={compatibles.includes(packUnitat) ? packUnitat : compatibles[0]}
               onChange={(e) => setPackUnitat(e.target.value as Unitat)}
             >
