@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #f0f8f4;
+  --color-brand-100: #dcf0e5;
+  --color-brand-200: #b9e0cb;
+  --color-brand-300: #8bc9a8;
+  --color-brand-400: #57aa82;
+  --color-brand-500: #3a9970;
+  --color-brand-600: #2f7d5b;
+  --color-brand-700: #25664a;
+  --color-brand-800: #1f513c;
+  --color-brand-900: #1a4332;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-stone-100);
+  color: var(--color-stone-900);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+/* Evita el zoom automàtic d'iOS en enfocar camps */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

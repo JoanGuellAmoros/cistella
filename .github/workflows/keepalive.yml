@@ -1,0 +1,25 @@
+name: Mantenir actiu Supabase
+
+on:
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta lleugera a l'API
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "Supabase encara no està configurat; no es fa res."
+            exit 0
+          fi
+          curl -fsS "$URL/rest/v1/workspaces?select=id&limit=1" \
+            -H "apikey: $KEY" \
+            -H "Authorization: Bearer $KEY" \
+            -o /dev/null
+          echo "Ping correcte."
