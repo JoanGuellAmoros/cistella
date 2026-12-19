@@ -10,6 +10,8 @@ Llista de la compra compartida i historial de preus dels supermercats, amb preus
 ## Funcionalitats
 
 - Llistes de la compra compartides en temps real, amb quantitats i unitats (kg, g, L, ml, unitat).
+- Afegir ítems de cop: es trien diversos productes del catàleg amb un toc (multiselecció) i s'afegeixen tots a la llista.
+- Cada llista pot tenir un **supermercat assignat**: a cada ítem es mostra l'últim preu registrat en aquell supermercat, i un toc al preu permet registrar-ne un de nou (també amb foto) ja emplenat amb aquell supermercat. Sense supermercat assignat, es mostra el preu més barat per unitat entre botigues i el supermercat on és.
 - Catàleg de productes propi (sense catàleg inicial: el crees tu a mesura que el necessites).
 - Supermercats inicials: Carrefour Express, Mercadona, Lidl, Plusfresc, Dia, BonÀrea, Consum i Caprabo.
 - Registre manual de preus per producte i supermercat (preu, mida del pack, data, nota).
@@ -45,7 +47,8 @@ del navegador (només en aquell dispositiu).
 Per activar la sincronització entre dispositius:
 
 1. Crea un projecte gratuït a [supabase.com](https://supabase.com).
-2. Al **SQL Editor**, executa sencer `supabase/migrations/0001_init.sql`.
+2. Al **SQL Editor**, executa un rere l'altre tots els fitxers de `supabase/migrations/`
+   (`0001_init.sql`, `0002_llista_supermercat.sql`).
 3. Copia `.env.example` a `.env.local` i omple `VITE_SUPABASE_URL` i `VITE_SUPABASE_ANON_KEY`
    (Project Settings → API).
 4. A GitHub, defineix les mateixes dues variables a *Settings → Secrets and variables → Actions → Variables*
@@ -69,6 +72,6 @@ src/
   components/  Layout, Sheet, SyncBadge, AddItemSheet, CapturaFotoOcr, EscanejarSheet, ui
   pages/       Onboarding, ListsPage, ListDetailPage, ProductsPage, ProductDetailPage, StoresPage, SettingsPage
 scripts/prepare-ocr.mjs
-supabase/migrations/0001_init.sql
+supabase/migrations/ 0001_init.sql, 0002_llista_supermercat.sql
 .github/workflows/  deploy.yml, keepalive.yml
 ```

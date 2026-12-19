@@ -146,6 +146,19 @@ function llistaAremot(l: ShoppingList): Remot {
     workspace_id: l.workspaceId,
     nom: l.nom,
     estat: l.estat,
+    store_id: l.storeId ?? null,
+    updated_at: l.updatedAt,
+    deleted_at: l.deletedAt ?? null,
+  }
+}
+
+/** Igual que llistaAremot però sense store_id, per si la migració 0002 encara no s'ha aplicat. */
+function llistaAremotSenseBotiga(l: ShoppingList): Remot {
+  return {
+    id: l.id,
+    workspace_id: l.workspaceId,
+    nom: l.nom,
+    estat: l.estat,
     updated_at: l.updatedAt,
     deleted_at: l.deletedAt ?? null,
   }
@@ -157,6 +170,7 @@ function remotAllista(r: Remot): ShoppingList {
     workspaceId: text(r.workspace_id),
     nom: text(r.nom),
     estat: text(r.estat) === 'arxivada' ? 'arxivada' : 'activa',
+    storeId: textOpcional(r.store_id),
     updatedAt: text(r.updated_at),
     deletedAt: textOpcional(r.deleted_at),
     dirty: 0,
@@ -258,6 +272,35 @@ async function baixar<T extends Fila>(
   if (aPosar.length > 0) await taula.bulkPut(aPosar)
 }
 
+/** null = encara no ho sabem, true = la columna store_id existeix, false = migració 0002 pendent. */
+let storeIdAlServidor: boolean | null = null
+
+async function pujarLlistes(): Promise<void> {
+  const brutes = await db.lists.where('dirty').equals(1).toArray()
+  if (brutes.length === 0) return
+  const portaBotiga = brutes.some((l) => l.storeId !== undefined)
+  // Si sabem del cert que la columna no hi és i cap llista en porta, evitem l'intent fallit.
+  if (storeIdAlServidor === false && !portaBotiga) {
+    await pujar(db.lists, 'lists', llistaAremotSenseBotiga)
+    return
+  }
+  try {
+    await pujar(db.lists, 'lists', llistaAremot)
+    storeIdAlServidor = true
+  } catch (e) {
+    const missatge = e instanceof Error ? e.message : String(e)
+    if (!/store_id/i.test(missatge)) throw e
+    // La columna store_id encara no existeix al servidor (migració 0002 pendent):
+    // es puja la resta de camps per no bloquejar la sincronització i es reintentarà.
+    storeIdAlServidor = false
+    const ambBotiga = brutes.filter((l) => l.storeId !== undefined).map((l) => l.id)
+    await pujar(db.lists, 'lists', llistaAremotSenseBotiga)
+    if (ambBotiga.length > 0) {
+      await db.lists.where('id').anyOf(ambBotiga).modify({ dirty: 1 })
+    }
+  }
+}
+
 let enCurs = false
 let reintentar = false
 
@@ -287,7 +330,7 @@ export async function sincronitzar(ws: Workspace): Promise<void> {
 
     await pujar(db.stores, 'stores', storeAremot)
     await pujar(db.products, 'products', productAremot)
-    await pujar(db.lists, 'lists', llistaAremot)
+    await pujarLlistes()
     await pujar(db.prices, 'price_entries', preuAremot)
     await pujar(db.items, 'list_items', itemAremot)
 

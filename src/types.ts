@@ -44,6 +44,8 @@ export interface PriceEntry extends FilaLocal {
 export interface ShoppingList extends FilaLocal {
   nom: string
   estat: 'activa' | 'arxivada'
+  /** Supermercat assignat a la llista (opcional): els ítems mostren l'últim preu d'aquest supermercat. */
+  storeId?: string
 }
 
 export interface ListItem extends FilaLocal {

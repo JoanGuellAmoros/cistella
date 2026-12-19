@@ -124,6 +124,14 @@ export async function canviarEstatLlista(id: string, estat: ShoppingList['estat'
   demanarSync()
 }
 
+export async function assignarSupermercatLlista(
+  id: string,
+  storeId: string | undefined,
+): Promise<void> {
+  await db.lists.update(id, { storeId: storeId || undefined, updatedAt: araISO(), dirty: 1 })
+  demanarSync()
+}
+
 export async function esborrarLlista(id: string): Promise<void> {
   const now = araISO()
   await db.transaction('rw', db.lists, db.items, async () => {

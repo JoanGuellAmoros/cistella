@@ -8,11 +8,14 @@ import {
   Plus,
   RotateCcw,
   ScanLine,
+  Store as BotigaIcon,
+  Tag,
   Trash2,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AddItemSheet } from '../components/AddItemSheet'
+import { AddPriceSheet } from '../components/AddPriceSheet'
 import { EscanejarSheet } from '../components/EscanejarSheet'
 import { Sheet } from '../components/Sheet'
 import {
@@ -26,16 +29,17 @@ import {
 } from '../components/ui'
 import {
   actualitzarItem,
+  assignarSupermercatLlista,
   canviarEstatLlista,
   esborrarItem,
   esborrarLlista,
   reanomenarLlista,
 } from '../lib/accions'
 import { db } from '../lib/db'
-import { parseNumero } from '../lib/format'
-import { formatQuantitat, unitatBaseDe, unitatsCompatibles } from '../lib/units'
+import { formatData, formatEUR, parseNumero } from '../lib/format'
+import { formatQuantitat, formatPreuUnitat, preuPerUnitat, unitatBaseDe, unitatsCompatibles } from '../lib/units'
 import { useWorkspace } from '../lib/workspaceContext'
-import type { ListItem, Product, Unitat } from '../types'
+import type { ListItem, PriceEntry, Product, Store, Unitat } from '../types'
 
 export function ListDetailPage() {
   const ws = useWorkspace()
@@ -58,10 +62,16 @@ export function ListDetailPage() {
       (await db.stores.where('workspaceId').equals(ws.id).toArray()).filter((s) => !s.deletedAt),
     [ws.id],
   )
+  const preus = useLiveQuery(
+    async () =>
+      (await db.prices.where('workspaceId').equals(ws.id).toArray()).filter((p) => !p.deletedAt),
+    [ws.id],
+  )
 
   const [afegirObert, setAfegirObert] = useState(false)
   const [escanejant, setEscanejant] = useState(false)
   const [editant, setEditant] = useState<ListItem | null>(null)
+  const [afegintPreuA, setAfegintPreuA] = useState<Product | null>(null)
   const [renombrant, setRenombrant] = useState(false)
   const [nouNom, setNouNom] = useState('')
   const [esborrant, setEsborrant] = useState(false)
@@ -86,6 +96,57 @@ export function ListDetailPage() {
   }
 
   const mapaProductes = new Map((productes ?? []).map((p) => [p.id, p]))
+  const mapaBotigues = new Map((botigues ?? []).map((s) => [s.id, s]))
+  const botiguesOrdenades = [...mapaBotigues.values()].sort(
+    (a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'ca'),
+  )
+
+  // Supermercat assignat a la llista (si el supermercat s'ha esborrat, es tracta com si no n'hi hagués).
+  const storeIdSel = llista.storeId && mapaBotigues.has(llista.storeId) ? llista.storeId : ''
+  const botigaLlista = storeIdSel ? mapaBotigues.get(storeIdSel) : undefined
+
+  // Per a cada producte: l'últim preu de cada supermercat. Si la llista té supermercat assignat,
+  // es mostra l'últim preu registrat en aquell supermercat; si no, el més barat per unitat base.
+  const resumPreus = new Map<
+    string,
+    { ppu: number; botiga: Store; botigues: number; data: string }
+  >()
+  const ultimAlSuper = new Map<string, PriceEntry>()
+  {
+    const perProducte = new Map<string, Map<string, PriceEntry>>()
+    for (const p of preus ?? []) {
+      if (!mapaBotigues.has(p.storeId)) continue
+      let perBotiga = perProducte.get(p.productId)
+      if (!perBotiga) {
+        perBotiga = new Map()
+        perProducte.set(p.productId, perBotiga)
+      }
+      const actual = perBotiga.get(p.storeId)
+      if (
+        !actual ||
+        p.data > actual.data ||
+        (p.data === actual.data && p.updatedAt > actual.updatedAt)
+      ) {
+        perBotiga.set(p.storeId, p)
+      }
+    }
+    for (const [productId, perBotiga] of perProducte) {
+      if (storeIdSel) {
+        const seu = perBotiga.get(storeIdSel)
+        if (seu) ultimAlSuper.set(productId, seu)
+        continue
+      }
+      let millor: { ppu: number; botiga: Store; data: string } | null = null
+      for (const p of perBotiga.values()) {
+        const ppu = preuPerUnitat(p.preu, p.packQty, p.packUnitat)
+        if (ppu === null) continue
+        if (!millor || ppu < millor.ppu) {
+          millor = { ppu, botiga: mapaBotigues.get(p.storeId)!, data: p.data }
+        }
+      }
+      if (millor) resumPreus.set(productId, { ...millor, botigues: perBotiga.size })
+    }
+  }
   const tots = items ?? []
   const pendents = tots
     .filter((i) => !i.marcat)
@@ -105,16 +166,38 @@ export function ListDetailPage() {
 
   function filaItem(item: ListItem) {
     const producte = mapaProductes.get(item.productId)
+    const nom = producte?.nom ?? 'Producte esborrat'
+    const resum = producte ? resumPreus.get(producte.id) : undefined
+    const ultim = producte && botigaLlista ? ultimAlSuper.get(producte.id) : undefined
+    let textXip = 'Posar preu'
+    let titolXip: string | undefined
+    if (producte && botigaLlista) {
+      if (ultim) {
+        const ppu = preuPerUnitat(ultim.preu, ultim.packQty, ultim.packUnitat)
+        const packSimple = ultim.packQty === 1 && ultim.packUnitat === producte.unitatBase
+        textXip =
+          ppu !== null && !packSimple
+            ? `${formatEUR(ultim.preu)} · ${formatPreuUnitat(ppu, producte.unitatBase)}`
+            : formatEUR(ultim.preu)
+        titolXip = `Últim preu a ${botigaLlista.nom}: ${formatData(ultim.data)}`
+      } else {
+        textXip = `Sense preu a ${botigaLlista.nom}`
+      }
+    } else if (producte && resum) {
+      textXip = `${resum.botigues > 1 ? 'Des de ' : ''}${formatPreuUnitat(resum.ppu, producte.unitatBase)} · ${resum.botiga.nom}`
+      titolXip = `Preu més barat: ${formatData(resum.data)}`
+    }
+    const tePreu = botigaLlista ? Boolean(ultim) : Boolean(resum)
     return (
       <li
         key={item.id}
-        className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white px-3 py-2.5 shadow-sm"
+        className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-3 py-2.5 shadow-sm"
       >
         <button
           type="button"
           onClick={() => void actualitzarItem(item.id, { marcat: !item.marcat })}
           aria-label={item.marcat ? 'Desmarcar ítem' : 'Marcar com a comprat'}
-          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 transition ${
+          className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 transition ${
             item.marcat
               ? 'border-brand-600 bg-brand-600 text-white'
               : 'border-stone-300 bg-white text-transparent hover:border-brand-400'
@@ -122,28 +205,46 @@ export function ListDetailPage() {
         >
           <Check className="h-5 w-5" strokeWidth={3} />
         </button>
-        <button
-          type="button"
-          onClick={() => setEditant(item)}
-          className="min-w-0 flex-1 text-left"
-        >
-          <p
-            className={`truncate text-sm font-medium ${
-              item.marcat ? 'text-stone-400 line-through' : 'text-stone-900'
-            }`}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setEditant(item)}
+            className="block w-full text-left"
           >
-            {producte?.nom ?? 'Producte esborrat'}
-          </p>
-          <p className="truncate text-xs text-stone-500">
-            {formatQuantitat(item.quantitat, item.unitat)}
-            {item.nota ? ` · ${item.nota}` : ''}
-          </p>
-        </button>
+            <p
+              className={`truncate text-sm font-medium ${
+                item.marcat ? 'text-stone-400 line-through' : 'text-stone-900'
+              }`}
+            >
+              {nom}
+            </p>
+            <p className="truncate text-xs text-stone-500">
+              {formatQuantitat(item.quantitat, item.unitat)}
+              {item.nota ? ` · ${item.nota}` : ''}
+            </p>
+          </button>
+          {producte && (
+            <button
+              type="button"
+              onClick={() => setAfegintPreuA(producte)}
+              aria-label={`Afegir un preu a ${nom}`}
+              title={titolXip}
+              className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
+                tePreu
+                  ? 'border-brand-200 bg-brand-50 text-brand-800 hover:border-brand-300'
+                  : 'border-dashed border-stone-300 bg-white text-stone-500 hover:border-brand-300 hover:text-brand-700'
+              }`}
+            >
+              <Tag className="h-3 w-3 shrink-0" />
+              <span className="truncate">{textXip}</span>
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setEditant(item)}
           aria-label="Editar ítem"
-          className="rounded-full p-2 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+          className="mt-0.5 shrink-0 rounded-full p-2 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
         >
           <Pencil className="h-4 w-4" />
         </button>
@@ -231,6 +332,24 @@ export function ListDetailPage() {
         </p>
       )}
 
+      <label className="flex items-center gap-2.5 rounded-2xl border border-stone-200 bg-white px-3.5 py-2 shadow-sm">
+        <BotigaIcon className="h-4 w-4 shrink-0 text-brand-700" />
+        <span className="shrink-0 text-xs font-medium text-stone-600">Supermercat</span>
+        <select
+          aria-label="Supermercat de la llista"
+          className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-right text-sm font-semibold text-stone-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+          value={storeIdSel}
+          onChange={(e) => void assignarSupermercatLlista(llista.id, e.target.value || undefined)}
+        >
+          <option value="">Cap (comparar botigues)</option>
+          {botiguesOrdenades.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.nom}
+            </option>
+          ))}
+        </select>
+      </label>
+
       <div className="flex gap-2">
         <button
           type="button"
@@ -238,7 +357,7 @@ export function ListDetailPage() {
           onClick={() => setAfegirObert(true)}
         >
           <Plus className="h-4 w-4" />
-          Afegir ítem
+          Afegir ítems
         </button>
         <button
           type="button"
@@ -273,13 +392,15 @@ export function ListDetailPage() {
         </>
       )}
 
-      <AddItemSheet
-        obert={afegirObert}
-        onTancar={() => setAfegirObert(false)}
-        ws={ws}
-        listId={llista.id}
-        productes={productes ?? []}
-      />
+      {afegirObert && (
+        <AddItemSheet
+          obert
+          onTancar={() => setAfegirObert(false)}
+          ws={ws}
+          listId={llista.id}
+          productes={productes ?? []}
+        />
+      )}
 
       <EscanejarSheet
         obert={escanejant}
@@ -288,7 +409,20 @@ export function ListDetailPage() {
         listId={llista.id}
         productes={productes ?? []}
         botigues={botigues ?? []}
+        storePreferit={storeIdSel || undefined}
       />
+
+      {afegintPreuA && (
+        <AddPriceSheet
+          key={afegintPreuA.id}
+          obert
+          onTancar={() => setAfegintPreuA(null)}
+          ws={ws}
+          producte={afegintPreuA}
+          botigues={botigues ?? []}
+          storeInicial={botigaLlista?.id}
+        />
+      )}
 
       {editant && (
         <EditItemSheet

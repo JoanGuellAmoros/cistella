@@ -27,6 +27,12 @@ export function ListsPage() {
       (await db.items.where('workspaceId').equals(ws.id).toArray()).filter((i) => !i.deletedAt),
     [ws.id],
   )
+  const botigues = useLiveQuery(
+    async () =>
+      (await db.stores.where('workspaceId').equals(ws.id).toArray()).filter((s) => !s.deletedAt),
+    [ws.id],
+  )
+  const nomsBotigues = new Map((botigues ?? []).map((s) => [s.id, s.nom]))
 
   const actives = (llistes ?? [])
     .filter((l) => l.estat === 'activa')
@@ -68,8 +74,11 @@ export function ListsPage() {
           <div className="min-w-0">
             <p className="truncate font-semibold text-stone-900">{llista.nom}</p>
             <p className="mt-0.5 text-xs text-stone-500">
-              {total === 0 ? 'Encara no hi ha ítems' : `${marcats} de ${total} comprats`} ·{' '}
-              {faEstona(llista.updatedAt)}
+              {total === 0 ? 'Encara no hi ha ítems' : `${marcats} de ${total} comprats`}
+              {llista.storeId && nomsBotigues.get(llista.storeId)
+                ? ` · ${nomsBotigues.get(llista.storeId)}`
+                : ''}{' '}
+              · {faEstona(llista.updatedAt)}
             </p>
           </div>
           <ChevronRight className="h-5 w-5 shrink-0 text-stone-400" />

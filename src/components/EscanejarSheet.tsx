@@ -1,7 +1,6 @@
 import { Check, ChevronLeft, Package, Plus, ReceiptText, ScanLine } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { afegirItem, afegirPreu, crearProducte } from '../lib/accions'
-import { db } from '../lib/db'
 import { avuiISO, parseNumero } from '../lib/format'
 import { millorsCoincidencies, producteProbable } from '../lib/ocr/cataleg'
 import type { ResultatOcr } from '../lib/ocr/motor'
@@ -16,6 +15,7 @@ import {
   type EtiquetaLlegida,
   type LiniaTiquet,
 } from '../lib/ocr/parseig'
+import { llegirUltimSupermercat, recordarUltimSupermercat } from '../lib/ultimSupermercat'
 import {
   etiquetaUnitat,
   formatPack,
@@ -32,16 +32,6 @@ import { btnPrimari, btnSecundari, inputClass, labelClass } from './ui'
 type TipusFoto = 'etiqueta' | 'tiquet'
 type Pas = 'tipus' | 'foto' | 'revisio'
 
-const META_ULTIM_SUPER = 'ultimSupermercat'
-
-async function recordarSupermercat(storeId: string): Promise<void> {
-  try {
-    await db.meta.put({ key: META_ULTIM_SUPER, value: storeId })
-  } catch {
-    // no és crític
-  }
-}
-
 function ordenarBotigues(botigues: Store[]): Store[] {
   return [...botigues].sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'ca'))
 }
@@ -49,6 +39,7 @@ function ordenarBotigues(botigues: Store[]): Store[] {
 function triarSupermercat(
   detectat: string | null,
   botigues: Store[],
+  preferit: string | null,
   recordat: string | null,
 ): string {
   const ordenades = ordenarBotigues(botigues)
@@ -60,6 +51,7 @@ function triarSupermercat(
     })
     if (trobat) return trobat.id
   }
+  if (preferit && ordenades.some((s) => s.id === preferit)) return preferit
   if (recordat && ordenades.some((s) => s.id === recordat)) return recordat
   return ordenades[0]?.id ?? ''
 }
@@ -72,6 +64,7 @@ export function EscanejarSheet({
   listId,
   productes,
   botigues,
+  storePreferit,
 }: {
   obert: boolean
   onTancar: () => void
@@ -79,6 +72,8 @@ export function EscanejarSheet({
   listId: string
   productes: Product[]
   botigues: Store[]
+  /** Supermercat assignat a la llista: es proposa per defecte si el tiquet no en detecta cap. */
+  storePreferit?: string
 }) {
   const [pas, setPas] = useState<Pas>('tipus')
   const [tipus, setTipus] = useState<TipusFoto | null>(null)
@@ -93,12 +88,9 @@ export function EscanejarSheet({
     setResultat(null)
     setIntent((n) => n + 1)
     let actiu = true
-    void db.meta
-      .get(META_ULTIM_SUPER)
-      .then((fila) => {
-        if (actiu && typeof fila?.value === 'string') setRecordat(fila.value)
-      })
-      .catch(() => {})
+    void llegirUltimSupermercat().then((id) => {
+      if (actiu && id) setRecordat(id)
+    })
     return () => {
       actiu = false
     }
@@ -209,6 +201,7 @@ export function EscanejarSheet({
           productes={productes}
           botigues={botigues}
           resultat={resultat}
+          preferit={storePreferit ?? null}
           recordat={recordat}
           onTornar={tornarAFoto}
           onDesat={onTancar}
@@ -222,6 +215,7 @@ export function EscanejarSheet({
           productes={productes}
           botigues={botigues}
           resultat={resultat}
+          preferit={storePreferit ?? null}
           recordat={recordat}
           onTornar={tornarAFoto}
           onDesat={onTancar}
@@ -239,6 +233,7 @@ function RevisioEtiqueta({
   productes,
   botigues,
   resultat,
+  preferit,
   recordat,
   onTornar,
   onDesat,
@@ -248,6 +243,7 @@ function RevisioEtiqueta({
   productes: Product[]
   botigues: Store[]
   resultat: ResultatOcr
+  preferit: string | null
   recordat: string | null
   onTornar: () => void
   onDesat: () => void
@@ -262,7 +258,7 @@ function RevisioEtiqueta({
   )
   const [base, setBase] = useState<UnitatBase>(etiqueta.unitatBase)
   const [preu, setPreu] = useState(etiqueta.preus[0] ? formatNumeroInput(etiqueta.preus[0].valor) : '')
-  const [storeId, setStoreId] = useState(() => triarSupermercat(null, botigues, recordat))
+  const [storeId, setStoreId] = useState(() => triarSupermercat(null, botigues, preferit, recordat))
   const [data, setData] = useState(avuiISO())
   const [nota, setNota] = useState('')
   const [veureText, setVeureText] = useState(false)
@@ -368,7 +364,7 @@ function RevisioEtiqueta({
         nota: nota.trim() || undefined,
       })
       await afegirItem(ws, listId, producte.id, 1, comp[0])
-      await recordarSupermercat(storeId)
+      await recordarUltimSupermercat(storeId)
       onDesat()
     } catch (err) {
       setError(err instanceof Error ? err.message : "No s'ha pogut desar.")
@@ -650,6 +646,7 @@ function RevisioTiquet({
   productes,
   botigues,
   resultat,
+  preferit,
   recordat,
   onTornar,
   onDesat,
@@ -659,6 +656,7 @@ function RevisioTiquet({
   productes: Product[]
   botigues: Store[]
   resultat: ResultatOcr
+  preferit: string | null
   recordat: string | null
   onTornar: () => void
   onDesat: () => void
@@ -671,7 +669,9 @@ function RevisioTiquet({
   )
   const ordenades = useMemo(() => ordenarBotigues(botigues), [botigues])
   const [detectat] = useState(() => detectarSupermercat(resultat.text))
-  const [storeId, setStoreId] = useState(() => triarSupermercat(detectat, botigues, recordat))
+  const [storeId, setStoreId] = useState(() =>
+    triarSupermercat(detectat, botigues, preferit, recordat),
+  )
   const [data, setData] = useState(avuiISO())
   const [afegirALlista, setAfegirALlista] = useState(true)
   const [veureText, setVeureText] = useState(false)
@@ -753,7 +753,7 @@ function RevisioTiquet({
           await afegirItem(ws, listId, producte.id, quantitat && quantitat > 0 ? quantitat : 1, comp[0])
         }
       }
-      await recordarSupermercat(storeId)
+      await recordarUltimSupermercat(storeId)
       onDesat()
     } catch (err) {
       setError(err instanceof Error ? err.message : "No s'han pogut desar els preus.")
