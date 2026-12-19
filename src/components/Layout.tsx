@@ -21,7 +21,7 @@ export function Layout({ ws }: { ws: Workspace }) {
   return (
     <WorkspaceContext.Provider value={ws}>
       <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-stone-50 sm:shadow-xl">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-stone-200/70 bg-stone-50/90 px-4 py-3 backdrop-blur">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-stone-200/70 bg-stone-50/90 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
           <Link to={`/w/${ws.codi}`} className="flex items-center gap-2">
             <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand-600 text-white">
               <ShoppingBasket className="h-4 w-4" />
